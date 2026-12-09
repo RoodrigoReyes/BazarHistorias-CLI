@@ -237,6 +237,11 @@ class BazarClient:
             return None
         return clean(self._get(url).select_one("span.sku")) or None
 
+    def _save_session(self):
+        cookies = [{"name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path}
+                   for cookie in self.session.cookies if cookie.domain.lstrip(".") == "bazarhistorias.pe"]
+        credentials.save_cookies(cookies)
+
     def cart_review(self):
         """Return the current cart contents without changing the account state."""
         page = self._get(urljoin(BASE, "carrito/"))
@@ -294,14 +299,20 @@ class BazarClient:
         for item in resolved:
             product = item["product"]
             response = self.session.post(
-                item["product_url"],
-                data={"quantity": "1", "add-to-cart": item["product_id"]},
+                urljoin(BASE, "?wc-ajax=add_to_cart"),
+                data={"quantity": "1", "product_id": item["product_id"]},
                 timeout=30,
                 allow_redirects=True,
             )
             response.raise_for_status()
             if urlparse(response.url).hostname != "bazarhistorias.pe":
                 raise RuntimeError("The add-to-cart response redirected to an unexpected domain.")
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                raise RuntimeError(f"Bazar returned invalid add-to-cart JSON for SKU {item['sku']}.") from exc
+            if not isinstance(payload, dict) or payload.get("error"):
+                raise RuntimeError(f"Bazar rejected add-to-cart for SKU {item['sku']}.")
             added.append({"sku": item["sku"], "product_id": product["id"], "title": product.get("title"), "url": item["product_url"]})
 
         final_cart = self.cart_review()
@@ -309,6 +320,7 @@ class BazarClient:
         missing = [sku for sku in dict.fromkeys(requested) if sku not in final_skus]
         if missing:
             raise RuntimeError(f"Cart verification failed for SKU(s): {', '.join(missing)}")
+        self._save_session()
         return {"added": added, "skipped": skipped, "cart": final_cart}
 
     def search(self, query, availability="all", page=None, per_page=None, order="relevance", with_sku=False):
