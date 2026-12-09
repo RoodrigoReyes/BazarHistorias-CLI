@@ -349,15 +349,22 @@ def test_cart_add_resolves_each_sku_and_verifies_cart(monkeypatch):
         def raise_for_status(self):
             pass
 
+        def json(self):
+            return {"fragments": {}}
+
     monkeypatch.setattr(client.session, "post", lambda url, data, timeout, allow_redirects: (posted.append((url, data)) or Response()))
+    saved = []
+    monkeypatch.setattr("bazar.client.credentials.save_cookies", lambda cookies: saved.append(cookies))
     reviews = iter([
         {"items": [], "total": None},
         {"items": [{"sku": "111"}, {"sku": "222"}], "total": "S/ 49,00"},
     ])
     monkeypatch.setattr(client, "cart_review", lambda: next(reviews))
     result = client.cart_add(["111", "222"])
-    assert [item[1] for item in posted] == [{"quantity": "1", "add-to-cart": "10"}, {"quantity": "1", "add-to-cart": "20"}]
+    assert [item[1] for item in posted] == [{"quantity": "1", "product_id": "10"}, {"quantity": "1", "product_id": "20"}]
     assert result["cart"]["total"] == "S/ 49,00"
+    assert len(saved) == 1
+    assert all(cookie["domain"].lstrip(".") == "bazarhistorias.pe" for cookie in saved[0])
 
 
 def test_cart_add_skips_skus_already_in_cart(monkeypatch):
