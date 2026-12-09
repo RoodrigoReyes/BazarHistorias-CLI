@@ -322,6 +322,7 @@ def test_cart_review_parses_empty_and_items(monkeypatch):
             <div class="cart_totals"><tr class="order-total"><th>Total</th><td>S/ 49,00</td></tr></div>
         ''', "html.parser"),
     ]
+    monkeypatch.setattr(client, "_page", lambda *a, **k: None)
     monkeypatch.setattr(client, "_get", lambda url: pages.pop(0))
     assert client.cart_review() == {"items": [], "total": None}
     monkeypatch.setattr(client, "product_sku", lambda url: "75960623001300531")
@@ -332,6 +333,15 @@ def test_cart_review_parses_empty_and_items(monkeypatch):
         }],
         "total": "S/ 49,00",
     }
+
+
+def test_cart_review_requires_active_session(monkeypatch):
+    client = BazarClient()
+    def expired(*a, **k):
+        raise RuntimeError("Session is not active. Run bazar auth login.")
+    monkeypatch.setattr(client, "_page", expired)
+    with pytest.raises(RuntimeError, match="Session is not active"):
+        client.cart_review()
 
 
 def test_cart_add_resolves_each_sku_and_verifies_cart(monkeypatch):

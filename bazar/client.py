@@ -244,6 +244,7 @@ class BazarClient:
 
     def cart_review(self):
         """Return the current cart contents without changing the account state."""
+        self._page()  # fail loudly when logged out, instead of reading a guest cart
         page = self._get(urljoin(BASE, "carrito/"))
         items = []
         for row in page.select("tr.woocommerce-cart-form__cart-item, .woocommerce-cart-form__cart-item"):
