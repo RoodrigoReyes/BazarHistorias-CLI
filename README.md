@@ -9,7 +9,7 @@
 A command-line client for [Bazar Historias](https://bazarhistorias.pe/). Search the catalog and check your account without opening a browser. Searches cover English-language titles only, including individual issues and collected editions (TPBs, hardcovers, deluxe editions). It runs fine on a headless Linux server.
 
 > [!NOTE]
-> Unofficial project, not affiliated with Bazar Historias. It reads the same pages your browser does: it never places orders and never changes your wishlist, addresses, or account.
+> Unofficial project, not affiliated with Bazar Historias. Catalog and account commands are read-only. `cart add` is the only command that changes remote shopping state; it never places an order or starts checkout.
 
 ```console
 $ bazar search "Absolute Batman" --availability preorder
@@ -100,6 +100,8 @@ bazar orders show 12345                          # Show one order
 bazar bazarcoins                                 # Balance and movements
 bazar addresses                                  # Saved addresses
 bazar wishlist                                   # Wishlist
+bazar cart review                                # Current cart, read-only
+bazar cart add SKU1 SKU2                         # Add one unit of each SKU
 bazar auth logout                                # Remove the local session
 ```
 

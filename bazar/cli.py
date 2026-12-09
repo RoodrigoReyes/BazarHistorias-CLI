@@ -68,6 +68,8 @@ OPERATIONS = {
     "addresses": ("Fetching addresses", "Addresses retrieved"),
     "wishlist": ("Fetching wishlist", "Wishlist retrieved"),
     "search": ("Fetching catalog results", "Catalog results retrieved"),
+    "cart_review": ("Fetching cart", "Cart retrieved"),
+    "cart_add": ("Adding items to cart", "Items added to cart"),
 }
 
 
@@ -114,6 +116,8 @@ def cli(ctx: click.Context) -> None:
       bazar bazarcoins              Show balance and activity
       bazar addresses               Show saved addresses
       bazar wishlist                Show the wishlist
+      bazar cart review             Show the current cart
+      bazar cart add SKU...         Add one or more SKUs to the cart
       bazar search QUERY            Search English-language titles
 
     Run 'bazar COMMAND --help' for options and examples. Piped output is JSON.
@@ -241,6 +245,29 @@ def addresses(ctx: click.Context) -> None:
 def wishlist(ctx: click.Context) -> None:
     """Show wishlist."""
     _call(ctx, "wishlist")
+
+
+@cli.group()
+@output_options
+def cart() -> None:
+    """Review or change the current shopping cart."""
+
+
+@cart.command("review")
+@output_options
+@click.pass_context
+def cart_review(ctx: click.Context) -> None:
+    """Show the current cart without changing it."""
+    _call(ctx, "cart_review")
+
+
+@cart.command("add")
+@click.argument("skus", nargs=-1, required=True)
+@output_options
+@click.pass_context
+def cart_add(ctx: click.Context, skus: tuple[str, ...]) -> None:
+    """Add one unit of each exact SKU to the cart."""
+    _call(ctx, "cart_add", list(skus))
 
 
 @cli.command()

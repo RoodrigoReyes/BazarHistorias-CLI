@@ -305,3 +305,65 @@ def test_search_fails_when_site_repeats_page(monkeypatch):
     monkeypatch.setattr(client.session, "post", lambda *args, **kwargs: Response())
     with pytest.raises(RuntimeError, match="repeated a page"):
         client.search("Batman")
+
+
+def test_cart_review_parses_empty_and_items(monkeypatch):
+    client = BazarClient()
+    pages = [
+        BeautifulSoup('<main><h1>Carrito</h1><p>Tu carrito está vacío.</p></main>', "html.parser"),
+        BeautifulSoup('''
+            <form class="woocommerce-cart-form">
+              <tr class="woocommerce-cart-form__cart-item cart_item" data-product_id="513910">
+                <td class="product-name"><a href="https://bazarhistorias.pe/item/">Amazing Spider-Man #1005</a></td>
+                <td class="product-quantity"><input name="cart[abc][qty]" value="2"></td>
+                <td class="product-subtotal"><span>S/ 49,00</span></td>
+              </tr>
+            </form>
+            <div class="cart_totals"><tr class="order-total"><th>Total</th><td>S/ 49,00</td></tr></div>
+        ''', "html.parser"),
+    ]
+    monkeypatch.setattr(client, "_get", lambda url: pages.pop(0))
+    assert client.cart_review() == {"items": [], "total": None}
+    monkeypatch.setattr(client, "product_sku", lambda url: "75960623001300531")
+    assert client.cart_review() == {
+        "items": [{
+            "product_id": "513910", "title": "Amazing Spider-Man #1005", "quantity": 2,
+            "subtotal": "S/ 49,00", "sku": "75960623001300531", "url": "https://bazarhistorias.pe/item/",
+        }],
+        "total": "S/ 49,00",
+    }
+
+
+def test_cart_add_resolves_each_sku_and_verifies_cart(monkeypatch):
+    client = BazarClient()
+    products = {
+        "111": {"products": [{"id": 10, "sku": "111", "title": "A", "url": "https://bazarhistorias.pe/a/", "fulfillment_mode": "preorder"}]},
+        "222": {"products": [{"id": 20, "sku": "222", "title": "B", "url": "https://bazarhistorias.pe/b/", "fulfillment_mode": "physical_stock"}]},
+    }
+    monkeypatch.setattr(client, "search", lambda sku, with_sku=False: products[sku])
+    posted = []
+
+    class Response:
+        url = "https://bazarhistorias.pe/a/"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(client.session, "post", lambda url, data, timeout, allow_redirects: (posted.append((url, data)) or Response()))
+    reviews = iter([
+        {"items": [], "total": None},
+        {"items": [{"sku": "111"}, {"sku": "222"}], "total": "S/ 49,00"},
+    ])
+    monkeypatch.setattr(client, "cart_review", lambda: next(reviews))
+    result = client.cart_add(["111", "222"])
+    assert [item[1] for item in posted] == [{"quantity": "1", "add-to-cart": "10"}, {"quantity": "1", "add-to-cart": "20"}]
+    assert result["cart"]["total"] == "S/ 49,00"
+
+
+def test_cart_add_skips_skus_already_in_cart(monkeypatch):
+    client = BazarClient()
+    monkeypatch.setattr(client, "cart_review", lambda: {"items": [{"sku": "111"}], "total": "S/ 24,50"})
+    monkeypatch.setattr(client, "search", lambda *args, **kwargs: pytest.fail("Already-present SKU must not be searched"))
+    result = client.cart_add(["111", "111"])
+    assert result["added"] == []
+    assert result["skipped"] == [{"sku": "111", "reason": "already in cart"}]

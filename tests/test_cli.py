@@ -25,12 +25,18 @@ class FakeClient:
     def account(self):
         raise ValueError("Session expired")
 
+    def cart_review(self):
+        return {"items": [], "total": None}
+
+    def cart_add(self, skus):
+        return {"added": skus, "cart": {"items": [], "total": None}}
+
 
 def test_help_maps_commands_and_examples():
     runner = CliRunner()
     root = runner.invoke(cli.cli, ["--help"])
     assert root.exit_code == 0
-    for command in ("auth login", "auth status", "auth logout", "orders show", "search QUERY", "bazarcoins", "addresses", "wishlist"):
+    for command in ("auth login", "auth status", "auth logout", "orders show", "search QUERY", "bazarcoins", "addresses", "wishlist", "cart review", "cart add"):
         assert command in root.stdout
     assert "--status completed" in runner.invoke(cli.cli, ["orders", "--help"]).stdout
     assert "--availability preorder" in runner.invoke(cli.cli, ["search", "--help"]).stdout
@@ -113,3 +119,14 @@ def test_orders_reject_invalid_filter_arguments(monkeypatch):
     runner = CliRunner()
     assert runner.invoke(cli.cli, ["orders", "--from", "invalid"]).exit_code != 0
     assert runner.invoke(cli.cli, ["orders", "--from", "2026-01-01", "show", "42"]).exit_code != 0
+
+
+def test_cart_commands_forward_skus(monkeypatch):
+    monkeypatch.setattr(cli, "BazarClient", FakeClient)
+    runner = CliRunner()
+    review = runner.invoke(cli.cli, ["cart", "review", "--json"])
+    add = runner.invoke(cli.cli, ["cart", "add", "111", "222", "--json"])
+    assert review.exit_code == 0
+    assert json.loads(review.output) == {"items": [], "total": None}
+    assert add.exit_code == 0
+    assert json.loads(add.output)["added"] == ["111", "222"]

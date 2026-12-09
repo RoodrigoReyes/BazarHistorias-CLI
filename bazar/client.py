@@ -237,6 +237,80 @@ class BazarClient:
             return None
         return clean(self._get(url).select_one("span.sku")) or None
 
+    def cart_review(self):
+        """Return the current cart contents without changing the account state."""
+        page = self._get(urljoin(BASE, "carrito/"))
+        items = []
+        for row in page.select("tr.woocommerce-cart-form__cart-item, .woocommerce-cart-form__cart-item"):
+            link = row.select_one(".product-name a[href]")
+            if not link:
+                continue
+            url = link.get("href")
+            quantity = row.select_one(".product-quantity input[name*='qty']")
+            subtotal = row.select_one(".product-subtotal")
+            try:
+                quantity_value = int(quantity.get("value", "1")) if quantity else 1
+            except ValueError:
+                quantity_value = 1
+            items.append({
+                "product_id": row.get("data-product_id") or row.get("data-product-id"),
+                "title": clean(link),
+                "quantity": quantity_value,
+                "subtotal": clean(subtotal) or None,
+                "sku": self.product_sku(url),
+                "url": url,
+            })
+        total_node = page.select_one(".cart_totals .order-total td, .cart_totals .order-total .amount")
+        return {"items": items, "total": clean(total_node) or None}
+
+    def cart_add(self, skus):
+        """Add one unit of each exact SKU and verify the resulting cart."""
+        requested = [str(sku).strip() for sku in skus]
+        if not requested or any(not sku for sku in requested):
+            raise ValueError("At least one non-empty SKU is required.")
+
+        current = self.cart_review()
+        current_skus = {item.get("sku") for item in current["items"]}
+        resolved = []
+        skipped = []
+        for sku in dict.fromkeys(requested):
+            if sku in current_skus:
+                skipped.append({"sku": sku, "reason": "already in cart"})
+                continue
+            result = self.search(sku, with_sku=True)
+            matches = [product for product in result["products"] if str(product.get("sku")) == sku]
+            if len(matches) != 1:
+                raise RuntimeError(f"SKU {sku} did not resolve to exactly one product ({len(matches)} matches).")
+            product = matches[0]
+            product_id = str(product.get("id", ""))
+            product_url = product.get("url")
+            if not product_id.isdigit() or not product_url or urlparse(product_url).hostname != "bazarhistorias.pe":
+                raise RuntimeError(f"SKU {sku} resolved to an invalid Bazar product record.")
+            if product.get("fulfillment_mode") == "unavailable":
+                raise RuntimeError(f"SKU {sku} is not available for purchase.")
+            resolved.append({"sku": sku, "product": product, "product_id": product_id, "product_url": product_url})
+
+        added = []
+        for item in resolved:
+            product = item["product"]
+            response = self.session.post(
+                item["product_url"],
+                data={"quantity": "1", "add-to-cart": item["product_id"]},
+                timeout=30,
+                allow_redirects=True,
+            )
+            response.raise_for_status()
+            if urlparse(response.url).hostname != "bazarhistorias.pe":
+                raise RuntimeError("The add-to-cart response redirected to an unexpected domain.")
+            added.append({"sku": item["sku"], "product_id": product["id"], "title": product.get("title"), "url": item["product_url"]})
+
+        final_cart = self.cart_review()
+        final_skus = {item.get("sku") for item in final_cart["items"]}
+        missing = [sku for sku in dict.fromkeys(requested) if sku not in final_skus]
+        if missing:
+            raise RuntimeError(f"Cart verification failed for SKU(s): {', '.join(missing)}")
+        return {"added": added, "skipped": skipped, "cart": final_cart}
+
     def search(self, query, availability="all", page=None, per_page=None, order="relevance", with_sku=False):
         if not query.strip() or len(query) > 200:
             raise ValueError("Search must contain 1 to 200 characters.")
