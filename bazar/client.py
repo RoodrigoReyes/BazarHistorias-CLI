@@ -323,6 +323,48 @@ class BazarClient:
         self._save_session()
         return {"added": added, "skipped": skipped, "cart": final_cart}
 
+    def cart_remove(self, skus):
+        """Remove each exact SKU and verify the resulting cart."""
+        requested = [str(sku).strip() for sku in skus]
+        if not requested or any(not sku for sku in requested):
+            raise ValueError("At least one non-empty SKU is required.")
+
+        self._page()  # fail loudly when logged out, before mutating any cart
+        cart_url = urljoin(BASE, "carrito/")
+        page = self._get(cart_url)
+        links = {}
+        for row in page.select("tr.woocommerce-cart-form__cart-item, .woocommerce-cart-form__cart-item"):
+            link = row.select_one(".product-name a[href]")
+            remove = row.select_one(".product-remove a.remove[href], a.remove[href]")
+            if not link or not remove:
+                continue
+            sku = self.product_sku(link.get("href"))
+            if sku:
+                links[sku] = remove.get("href")
+
+        not_found = [sku for sku in dict.fromkeys(requested) if sku not in links]
+        if not_found:
+            raise RuntimeError(f"SKU(s) not in cart: {', '.join(not_found)}")
+
+        removed = []
+        for sku in dict.fromkeys(requested):
+            target = urljoin(cart_url, links[sku])
+            if urlparse(target).hostname != "bazarhistorias.pe":
+                raise RuntimeError("The cart remove link points to an unexpected domain.")
+            response = self.session.get(target, timeout=30, allow_redirects=True)
+            response.raise_for_status()
+            if urlparse(response.url).hostname != "bazarhistorias.pe":
+                raise RuntimeError("The cart remove response redirected to an unexpected domain.")
+            removed.append(sku)
+
+        final = self.cart_review()
+        final_skus = {item.get("sku") for item in final["items"]}
+        still = [sku for sku in dict.fromkeys(requested) if sku in final_skus]
+        if still:
+            raise RuntimeError(f"Cart removal failed for SKU(s): {', '.join(still)}")
+        self._save_session()
+        return {"removed": removed, "cart": final}
+
     def search(self, query, availability="all", page=None, per_page=None, order="relevance", with_sku=False):
         if not query.strip() or len(query) > 200:
             raise ValueError("Search must contain 1 to 200 characters.")

@@ -70,6 +70,7 @@ OPERATIONS = {
     "search": ("Fetching catalog results", "Catalog results retrieved"),
     "cart_review": ("Fetching cart", "Cart retrieved"),
     "cart_add": ("Adding items to cart", "Items added to cart"),
+    "cart_remove": ("Removing items from cart", "Items removed from cart"),
 }
 
 
@@ -118,6 +119,7 @@ def cli(ctx: click.Context) -> None:
       bazar wishlist                Show the wishlist
       bazar cart review             Show the current cart
       bazar cart add SKU...         Add one or more SKUs to the cart
+      bazar cart remove SKU...       Remove one or more SKUs from the cart
       bazar search QUERY            Search English-language titles
 
     Run 'bazar COMMAND --help' for options and examples. Piped output is JSON.
@@ -268,6 +270,15 @@ def cart_review(ctx: click.Context) -> None:
 def cart_add(ctx: click.Context, skus: tuple[str, ...]) -> None:
     """Add one unit of each exact SKU to the cart."""
     _call(ctx, "cart_add", list(skus))
+
+
+@cart.command("remove")
+@click.argument("skus", nargs=-1, required=True)
+@output_options
+@click.pass_context
+def cart_remove(ctx: click.Context, skus: tuple[str, ...]) -> None:
+    """Remove one or more SKUs from the cart."""
+    _call(ctx, "cart_remove", list(skus))
 
 
 @cli.command()

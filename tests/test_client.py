@@ -370,7 +370,36 @@ def test_cart_add_resolves_each_sku_and_verifies_cart(monkeypatch):
 def test_cart_add_skips_skus_already_in_cart(monkeypatch):
     client = BazarClient()
     monkeypatch.setattr(client, "cart_review", lambda: {"items": [{"sku": "111"}], "total": "S/ 24,50"})
+    monkeypatch.setattr(client, "_save_session", lambda: None)
     monkeypatch.setattr(client, "search", lambda *args, **kwargs: pytest.fail("Already-present SKU must not be searched"))
     result = client.cart_add(["111", "111"])
     assert result["added"] == []
     assert result["skipped"] == [{"sku": "111", "reason": "already in cart"}]
+
+
+def test_cart_remove_deletes_matching_sku(monkeypatch):
+    client = BazarClient()
+    page = BeautifulSoup('''<tr class="woocommerce-cart-form__cart-item">
+        <td class="product-name"><a href="https://bazarhistorias.pe/item/">Item</a></td>
+        <td class="product-remove"><a class="remove" href="https://bazarhistorias.pe/carrito/?remove_item=k1&amp;_wpnonce=n1">Remove</a></td>
+    </tr>''', "html.parser")
+    monkeypatch.setattr(client, "_page", lambda *a, **k: None)
+    monkeypatch.setattr(client, "_get", lambda url: page)
+    monkeypatch.setattr(client, "product_sku", lambda url: "111")
+    monkeypatch.setattr(client, "cart_review", lambda: {"items": [], "total": None})
+    monkeypatch.setattr(client, "_save_session", lambda: None)
+    calls = []
+
+    class Response:
+        url = "https://bazarhistorias.pe/carrito/"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(client.session, "get", lambda url, **kwargs: (calls.append(url) or Response()))
+    with pytest.raises(RuntimeError, match=r"SKU\(s\) not in cart: 222"):
+        client.cart_remove(["111", "222"])
+    assert calls == []
+    result = client.cart_remove(["111", "111"])
+    assert result["removed"] == ["111"]
+    assert calls == ["https://bazarhistorias.pe/carrito/?remove_item=k1&_wpnonce=n1"]
